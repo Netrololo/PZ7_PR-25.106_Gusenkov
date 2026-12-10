@@ -1,13 +1,17 @@
 package com.example.imatchapp.data.repository
 
 import android.content.Context
+import android.util.Log
 import com.example.imatchapp.common.NetworkHelper
 import com.example.imatchapp.data.datasource.ApiService
+import com.example.imatchapp.data.dto.AuthRequestDto
+import com.example.imatchapp.data.mappers.DataMappers
+import com.example.imatchapp.domain.entities.GameEntity
+import com.example.imatchapp.domain.entities.UserEntity
 import com.example.imatchapp.domain.repository.AppRepository
 
 /**
- * Краткое описание: Реализация репозитория, объединяющая работу с API и SharedPreferences.
- *
+ * Краткое описание: Реализация репозитория для работы с API и SharedPreferences.
  * Дата создания: 12-11-2026
  * Автор создания: Гусенков
  */
@@ -17,62 +21,51 @@ class AppRepositoryImpl(
 ) : AppRepository {
     private val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
 
-    /**
-     * Выполняет запрос на авторизацию пользователя.
-     *
-     * @param email Почта пользователя.
-     * @param password Пароль пользователя.
-     * @return Result с токеном доступа или ошибкой.
-     */
-    override suspend fun login(email: String, password: String): Result<String> {
+    override suspend fun login(email: String, password: String): Result<UserEntity> {
+        Log.i("AppRepository", "[AppRepository]: Авторизация — Отправка запроса для $email")
         return NetworkHelper.safeApiCall {
-            val response = apiService.login(mapOf("email" to email, "password" to password))
-            response["token"] ?: "mock_token"
+            val responseDto = apiService.login(AuthRequestDto(email = email, password = password))
+            val entity = DataMappers.mapUserDtoToEntity(responseDto)
+            saveUserSession(email)
+            Log.d("AppRepository", "[AppRepository]: Авторизация — Сессия сохранена для $email")
+            entity
         }
     }
 
-    /**
-     * Выполняет запрос на регистрацию нового пользователя.
-     *
-     * @param name Имя пользователя.
-     * @param email Почта пользователя.
-     * @param password Пароль пользователя.
-     * @return Result с токеном или ошибкой.
-     */
-    override suspend fun register(name: String, email: String, password: String): Result<String> {
+    override suspend fun register(name: String, email: String, password: String): Result<UserEntity> {
+        Log.i("AppRepository", "[AppRepository]: Регистрация — Отправка запроса для $email")
         return NetworkHelper.safeApiCall {
-            val response = apiService.register(mapOf("name" to name, "email" to email, "password" to password))
-            response["token"] ?: "mock_token"
+            val responseDto = apiService.register(AuthRequestDto(email = email, password = password))
+            val entity = DataMappers.mapUserDtoToEntity(responseDto)
+            saveUserSession(email)
+            Log.d("AppRepository", "[AppRepository]: Регистрация — Сессия сохранена для $email")
+            entity
         }
     }
 
-    /**
-     * Отправляет данные новой игры на сервер.
-     *
-     * @param title Название игры.
-     * @param date Выбранная дата.
-     * @param time Выбранное время.
-     * @return Result выполнения операции.
-     */
-    override suspend fun scheduleGame(title: String, date: String, time: String): Result<Unit> {
+    override suspend fun scheduleGame(game: GameEntity): Result<Unit> {
+        Log.i("AppRepository", "[AppRepository]: Создание игры — Отправка '${game.title}'")
         return NetworkHelper.safeApiCall {
-            apiService.scheduleGame(mapOf("title" to title, "date" to date, "time" to time))
+            val gameDto = DataMappers.mapGameEntityToDto(game)
+            apiService.scheduleGame(gameDto)
+            Log.d("AppRepository", "[AppRepository]: Создание игры — Успешно сохранено в БД")
         }
     }
 
-    /**
-     * Проверяет, запускается ли приложение впервые.
-     *
-     * @return true, если первый запуск, иначе false.
-     */
-    override fun isFirstLaunch(): Boolean {
-        return prefs.getBoolean("is_first_launch", true)
-    }
+    override fun isFirstLaunch(): Boolean = prefs.getBoolean("is_first_launch", true)
 
-    /**
-     * Сохраняет отметку о завершении первого запуска.
-     */
     override fun setFirstLaunchDone() {
         prefs.edit().putBoolean("is_first_launch", false).apply()
+    }
+
+    override fun saveUserSession(email: String) {
+        prefs.edit().putString("saved_user_email", email).apply()
+    }
+
+    override fun getSavedEmail(): String? = prefs.getString("saved_user_email", null)
+
+    override fun clearSession() {
+        Log.i("AppRepository", "[AppRepository]: Выход — Очистка пользовательской сессии")
+        prefs.edit().remove("saved_user_email").apply()
     }
 }
