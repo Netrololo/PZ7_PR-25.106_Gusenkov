@@ -1,13 +1,15 @@
 package com.example.imatchapp
 
+import android.Manifest
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,9 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.imatchapp.common.NotificationHelper
 import com.example.imatchapp.data.datasource.ApiService
 import com.example.imatchapp.data.repository.AppRepositoryImpl
+import com.example.imatchapp.domain.entities.CombatEntity
 import com.example.imatchapp.domain.entities.GameEntity
+import com.example.imatchapp.domain.entities.PlayerStatsEntity
 import com.example.imatchapp.domain.repository.AppRepository
 import com.example.imatchapp.domain.usecases.LoginUseCase
 import com.example.imatchapp.domain.usecases.RegisterUseCase
@@ -30,10 +35,10 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import kotlin.random.Random
 
 /**
- * Краткое описание: Главная точка входа в приложение, настройка навигации, сессии и логирования.
- *
+ * Краткое описание: Главная точка входа в приложение, навигация Спринта-3 и Спринта-4, логирование.
  * Дата создания: 12-11-2026
  * Автор создания: Гусенков
  */
@@ -92,7 +97,6 @@ class MainActivity : ComponentActivity() {
         val registerUseCase = RegisterUseCase(repository)
         val scheduleGameUseCase = ScheduleGameUseCase(repository)
         val authViewModel = AuthViewModel(loginUseCase, registerUseCase)
-
         setContent {
             ImatchAppTheme(dynamicColor = false) {
                 Surface(
@@ -104,6 +108,19 @@ class MainActivity : ComponentActivity() {
                     val scope = rememberCoroutineScope()
                     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
+                    var combatsList by remember { mutableStateOf<List<CombatEntity>>(emptyList()) }
+                    var isCombatsLoading by remember { mutableStateOf(false) }
+                    var selectedCombat by remember { mutableStateOf<CombatEntity?>(null) }
+                    var playerStats by remember { mutableStateOf(PlayerStatsEntity(0, 0, 0, 0)) }
+
+                    val permissionLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { }
+
+                    LaunchedEffect(Unit) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+
                     Box(modifier = Modifier.fillMaxSize()) {
                         NavHost(
                             navController = navController,
@@ -114,19 +131,13 @@ class MainActivity : ComponentActivity() {
                                     isFirstLaunch = repository.isFirstLaunch(),
                                     isLoggedIn = repository.getSavedEmail() != null,
                                     onNavigateToOnboarding = {
-                                        navController.navigate("onboarding") {
-                                            popUpTo("splash") { inclusive = true }
-                                        }
+                                        navController.navigate("onboarding") { popUpTo("splash") { inclusive = true } }
                                     },
                                     onNavigateToLogin = {
-                                        navController.navigate("login") {
-                                            popUpTo("splash") { inclusive = true }
-                                        }
+                                        navController.navigate("login") { popUpTo("splash") { inclusive = true } }
                                     },
                                     onNavigateToLanding = {
-                                        navController.navigate("landing") {
-                                            popUpTo("splash") { inclusive = true }
-                                        }
+                                        navController.navigate("landing") { popUpTo("splash") { inclusive = true } }
                                     }
                                 )
                             }
@@ -134,11 +145,8 @@ class MainActivity : ComponentActivity() {
                             composable("onboarding") {
                                 OnboardingScreen(
                                     onFinishOnboarding = {
-                                        Log.i("Onboarding", "[Onboarding]: Кнопка пропуска/завершения нажата")
                                         repository.setFirstLaunchDone()
-                                        navController.navigate("register") {
-                                            popUpTo("onboarding") { inclusive = true }
-                                        }
+                                        navController.navigate("register") { popUpTo("onboarding") { inclusive = true } }
                                     }
                                 )
                             }
@@ -146,75 +154,79 @@ class MainActivity : ComponentActivity() {
                             composable("register") {
                                 RegisterScreen(
                                     onRegisterClick = { name, email, pass ->
-                                        Log.i("RegisterScreen", "[RegisterScreen]: Нажата кнопка Create Account для $email")
                                         scope.launch {
-                                            val result = registerUseCase(name, email, pass)
-                                            result.onSuccess {
-                                                navController.navigate("landing") {
-                                                    popUpTo("register") { inclusive = true }
+                                            registerUseCase(name, email, pass)
+                                                .onSuccess {
+                                                    navController.navigate("landing") { popUpTo("register") { inclusive = true } }
                                                 }
-                                            }.onFailure { error ->
-                                                errorMessage = error.message
-                                            }
+                                                .onFailure { errorMessage = it.message }
                                         }
                                     },
-                                    onNavigateToLogin = {
-                                        navController.navigate("login")
-                                    }
+                                    onNavigateToLogin = { navController.navigate("login") }
                                 )
                             }
 
                             composable("login") {
                                 LoginScreen(
                                     onLoginClick = { email, pass ->
-                                        Log.i("LoginScreen", "[LoginScreen]: Нажата кнопка Let's Combat для $email")
                                         authViewModel.onLoginClick(email, pass) {
-                                            navController.navigate("landing") {
-                                                popUpTo("login") { inclusive = true }
-                                            }
+                                            navController.navigate("landing") { popUpTo("login") { inclusive = true } }
                                         }
                                     },
-                                    onNavigateToRegister = {
-                                        navController.navigate("register")
-                                    }
+                                    onNavigateToRegister = { navController.navigate("register") }
                                 )
                             }
 
                             composable("landing") {
+                                val currentEmail = repository.getSavedEmail() ?: "gamer@imatch.ru"
                                 LandingScreen(
-                                    userEmail = repository.getSavedEmail() ?: "gamer@imatch.ru",
-                                    onOpenScheduleGame = {
-                                        Log.i("LandingScreen", "[LandingScreen]: Переход на экран Schedule Game")
-                                        navController.navigate("schedule")
-                                    },
-                                    onLogout = {
-                                        Log.i("LandingScreen", "[LandingScreen]: Нажата кнопка Logout")
-                                        repository.clearSession()
-                                        navController.navigate("login") {
-                                            popUpTo("landing") { inclusive = true }
+                                    userEmail = currentEmail,
+                                    onOpenScheduleGame = { navController.navigate("schedule") },
+                                    onOpenDiscover = {
+                                        navController.navigate("discover")
+                                        scope.launch {
+                                            isCombatsLoading = true
+                                            repository.getCombats()
+                                                .onSuccess { combatsList = it }
+                                                .onFailure { errorMessage = it.message }
+                                            isCombatsLoading = false
                                         }
+                                    },
+                                    onOpenStatistics = {
+                                        navController.navigate("statistics")
+                                        scope.launch {
+                                            repository.getPlayerStats(currentEmail)
+                                                .onSuccess { playerStats = it }
+                                                .onFailure { errorMessage = it.message }
+                                        }
+                                    },
+                                    onOpenProfile = { navController.navigate("profile") },
+                                    onLogout = {
+                                        repository.clearSession()
+                                        navController.navigate("login") { popUpTo("landing") { inclusive = true } }
                                     }
                                 )
                             }
 
                             composable("schedule") {
                                 ScheduleGameScreen(
-                                    onPublishClick = { title, date, time ->
-                                        Log.i("ScheduleGame", "[ScheduleGame]: Нажата кнопка Publish для '$title'")
+                                    onPublishClick = { title, category, date, time, notify ->
                                         scope.launch {
-                                            val result = scheduleGameUseCase(
+                                            val seed = Random.nextInt(1, 1000)
+                                            scheduleGameUseCase(
                                                 GameEntity(
                                                     title = title,
                                                     date = date,
                                                     time = time,
-                                                    location = ""
+                                                    category = category,
+                                                    imageSeed = seed
                                                 )
-                                            )
-                                            result.onSuccess {
+                                            ).onSuccess {
+                                                if (notify) {
+                                                    NotificationHelper.scheduleGameReminder(applicationContext, title, date, time)
+                                                }
                                                 navController.navigate("success")
-                                            }.onFailure { error ->
-                                                errorMessage = error.message
-                                            }
+                                            }.onFailure { errorMessage = it.message }
                                         }
                                     }
                                 )
@@ -223,27 +235,100 @@ class MainActivity : ComponentActivity() {
                             composable("success") {
                                 SuccessScreen(
                                     onBackToLanding = {
-                                        navController.navigate("landing") {
-                                            popUpTo("landing") { inclusive = true }
+                                        navController.navigate("landing") { popUpTo("landing") { inclusive = true } }
+                                    }
+                                )
+                            }
+
+                            composable("discover") {
+                                DiscoverCombatsScreen(
+                                    combats = combatsList,
+                                    isLoading = isCombatsLoading,
+                                    onCombatClick = { combat ->
+                                        selectedCombat = combat
+                                        navController.navigate("combat_info")
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable("combat_info") {
+                                val currentEmail = repository.getSavedEmail() ?: "gamer@imatch.ru"
+                                val combat = selectedCombat
+                                if (combat != null) {
+                                    CombatInfoScreen(
+                                        combat = combat,
+                                        currentUserEmail = currentEmail,
+                                        onJoinAndPlay = { target ->
+                                            scope.launch {
+                                                if (target.opponentEmail.isNullOrEmpty() && target.creatorEmail != currentEmail) {
+                                                    repository.joinCombat(target.id, currentEmail)
+                                                }
+                                                navController.navigate("game_image")
+                                            }
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
+                            }
+
+                            composable("profile") {
+
+                            val currentEmail = repository.getSavedEmail() ?: "gamer@imatch.ru"
+                            PlayerInfoScreen(
+                                userEmail = currentEmail,
+                                savedAvatarUri = repository.getAvatarUri(),
+                                onSaveAvatarUri = { repository.saveAvatarUri(it) },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable("statistics") {
+                            StatisticsScreen(
+                                stats = playerStats,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable("game_image") {
+                            val currentEmail = repository.getSavedEmail() ?: "gamer@imatch.ru"
+                            val combat = selectedCombat
+                            if (combat != null) {
+                                GameImageScreen(
+                                    combat = combat,
+                                    currentUserEmail = currentEmail,
+                                    onGameWon = { finishedCombat ->
+                                        scope.launch {
+                                            repository.finishCombat(finishedCombat.id, currentEmail)
+                                            navController.navigate("success") { popUpTo("landing") }
+                                        }
+                                    },
+                                    onGameAborted = { abortedCombat ->
+                                        scope.launch {
+                                            val opponentWinner = abortedCombat.opponentEmail ?: "opponent"
+                                            repository.finishCombat(abortedCombat.id, opponentWinner)
+                                            errorMessage = "Вы закрыли игру — засчитано поражение!"
+                                            navController.navigate("landing") { popUpTo("landing") { inclusive = true } }
                                         }
                                     }
                                 )
                             }
                         }
+                    }
 
-                        val activeError = authViewModel.errorMessage ?: errorMessage
-                        if (activeError != null) {
-                            ErrorBanner(
-                                errorText = activeError,
-                                onDismiss = {
-                                    authViewModel.clearError()
-                                    errorMessage = null
-                                }
-                            )
-                        }
+                    val activeError = authViewModel.errorMessage ?: errorMessage
+                    if (activeError != null) {
+                        ErrorBanner(
+                            errorText = activeError,
+                            onDismiss = {
+                                authViewModel.clearError()
+                                errorMessage = null
+                            }
+                        )
                     }
                 }
             }
         }
     }
+}
 }
