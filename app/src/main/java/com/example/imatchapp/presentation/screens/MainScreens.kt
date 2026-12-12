@@ -34,7 +34,6 @@ import java.util.Calendar
 
 /**
  * Краткое описание: Главный экран (Landing Screen) с карточками разделов, боковым меню и нижней панелью.
- *
  * Дата создания: 12-11-2026
  * Автор создания: Гусенков
  */
@@ -43,6 +42,9 @@ import java.util.Calendar
 fun LandingScreen(
     userEmail: String,
     onOpenScheduleGame: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onOpenStatistics: () -> Unit,
+    onOpenProfile: () -> Unit,
     onLogout: () -> Unit
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -55,7 +57,11 @@ fun LandingScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(16.dp)
+                        .clickable {
+                            scope.launch { drawerState.close() }
+                            onOpenProfile()
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -98,7 +104,12 @@ fun LandingScreen(
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
-                            if (label == "Schedule") onOpenScheduleGame()
+                            when (label) {
+                                "My Profile" -> onOpenProfile()
+                                "Schedule" -> onOpenScheduleGame()
+                                "Statistics" -> onOpenStatistics()
+                                "Discover Combat" -> onOpenDiscover()
+                            }
                         }
                     )
                 }
@@ -148,7 +159,7 @@ fun LandingScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "Schedule Game")
                         }
-                        IconButton(onClick = { }) {
+                        IconButton(onClick = onOpenStatistics) {
                             Icon(Icons.Default.BarChart, contentDescription = "Статистика", tint = Color.White)
                         }
                     }
@@ -173,19 +184,19 @@ fun LandingScreen(
                     title = "Statistics",
                     subtitle = "Check out your combat stats and earnings",
                     icon = Icons.Default.BarChart,
-                    onClick = { }
+                    onClick = onOpenStatistics
                 )
                 LandingCard(
                     title = "Discover Combats",
                     subtitle = "Find out what's happening in the gaming world",
                     icon = Icons.Default.Explore,
-                    onClick = { }
+                    onClick = onOpenDiscover
                 )
                 LandingCard(
-                    title = "Message Players",
-                    subtitle = "Chat with your friends and teammates",
-                    icon = Icons.Default.Chat,
-                    onClick = { }
+                    title = "Most Popular Players",
+                    subtitle = "View player profiles and customize your avatar",
+                    icon = Icons.Default.Person,
+                    onClick = onOpenProfile
                 )
             }
         }
@@ -232,14 +243,13 @@ private fun LandingCard(
 }
 
 /**
- * Краткое описание: Экран планирования игры (Schedule Game) по макету с системными пикерами даты и времени.
- *
+ * Краткое описание: Экран планирования игры (Schedule Game) с выбором категории и галочкой уведомления.
  * Дата создания: 12-11-2026
  * Автор создания: Гусенков
  */
 @Composable
 fun ScheduleGameScreen(
-    onPublishClick: (title: String, date: String, time: String) -> Unit
+    onPublishClick: (title: String, category: String, date: String, time: String, notify: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val calendar = Calendar.getInstance()
@@ -249,6 +259,7 @@ fun ScheduleGameScreen(
     var description by rememberSaveable { mutableStateOf("") }
     var selectedDate by rememberSaveable { mutableStateOf("Select Date") }
     var selectedTime by rememberSaveable { mutableStateOf("Select Time") }
+    var notifyBeforeGame by rememberSaveable { mutableStateOf(true) }
 
     val datePickerDialog = DatePickerDialog(
         context,
@@ -296,7 +307,7 @@ fun ScheduleGameScreen(
         OutlinedTextField(
             value = category,
             onValueChange = { category = it },
-            label = { Text("Category") },
+            label = { Text("Category (Image / Circle)") },
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         )
@@ -331,10 +342,32 @@ fun ScheduleGameScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { notifyBeforeGame = !notifyBeforeGame },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = notifyBeforeGame,
+                onCheckedChange = { notifyBeforeGame = it },
+                colors = CheckboxDefaults.colors(checkedColor = BrandPink)
+            )
+            Text("Напомнить за 1 час до начала игры", fontSize = 14.sp)
+        }
+
         Spacer(modifier = Modifier.weight(1f))
 
         Button(
-            onClick = { onPublishClick(gameName.ifEmpty { "Match" }, selectedDate, selectedTime) },
+            onClick = {
+                onPublishClick(
+                    gameName.ifEmpty { "Match" },
+                    category.ifEmpty { "Image" },
+                    selectedDate,
+                    selectedTime,
+                    notifyBeforeGame
+                )
+            },
             colors = ButtonDefaults.buttonColors(containerColor = BrandPink),
             shape = RoundedCornerShape(50),
             modifier = Modifier
@@ -347,7 +380,6 @@ fun ScheduleGameScreen(
 }
 /**
  * Краткое описание: Экран успешного создания игры (Published Successful) на градиентном розовом фоне.
- *
  * Дата создания: 12-11-2026
  * Автор создания: Гусенков
  */

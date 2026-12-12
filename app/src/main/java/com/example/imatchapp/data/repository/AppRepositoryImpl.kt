@@ -5,13 +5,16 @@ import android.util.Log
 import com.example.imatchapp.common.NetworkHelper
 import com.example.imatchapp.data.datasource.ApiService
 import com.example.imatchapp.data.dto.AuthRequestDto
+import com.example.imatchapp.data.dto.UpdateCombatDto
 import com.example.imatchapp.data.mappers.DataMappers
+import com.example.imatchapp.domain.entities.CombatEntity
 import com.example.imatchapp.domain.entities.GameEntity
+import com.example.imatchapp.domain.entities.PlayerStatsEntity
 import com.example.imatchapp.domain.entities.UserEntity
 import com.example.imatchapp.domain.repository.AppRepository
 
 /**
- * Краткое описание: Реализация репозитория для работы с API и SharedPreferences.
+ * Краткое описание: Реализация репозитория для работы с Supabase REST API и SharedPreferences.
  * Дата создания: 12-11-2026
  * Автор создания: Гусенков
  */
@@ -46,9 +49,57 @@ class AppRepositoryImpl(
     override suspend fun scheduleGame(game: GameEntity): Result<Unit> {
         Log.i("AppRepository", "[AppRepository]: Создание игры — Отправка '${game.title}'")
         return NetworkHelper.safeApiCall {
-            val gameDto = DataMappers.mapGameEntityToDto(game)
+            val email = getSavedEmail() ?: "gamer@imatch.ru"
+            val gameDto = DataMappers.mapGameEntityToDto(game.copy(creatorEmail = email))
             apiService.scheduleGame(gameDto)
             Log.d("AppRepository", "[AppRepository]: Создание игры — Успешно сохранено в БД")
+        }
+    }
+    override suspend fun getCombats(): Result<List<CombatEntity>> {
+        Log.i("AppRepository", "[AppRepository]: Список игр — Запрос всех матчей из БД")
+        return NetworkHelper.safeApiCall {
+            val list = apiService.getCombats().map { DataMappers.mapCombatDtoToEntity(it) }
+            Log.d("AppRepository", "[AppRepository]: Список игр — Загружено ${list.size} записей")
+            list
+        }
+    }
+
+    override suspend fun joinCombat(combatId: String, opponentEmail: String): Result<Unit> {
+        Log.i("AppRepository", "[AppRepository]: Вход в игру — Игрок $opponentEmail входит в матч #$combatId")
+        return NetworkHelper.safeApiCall {
+            apiService.updateCombat(
+                idFilter = "eq.$combatId",
+                body = UpdateCombatDto(opponent_email = opponentEmail)
+            )
+            Log.d("AppRepository", "[AppRepository]: Вход в игру — Соперник добавлен в матч #$combatId")
+        }
+    }
+
+    override suspend fun finishCombat(combatId: String, winnerEmail: String): Result<Unit> {
+        Log.i("AppRepository", "[AppRepository]: Завершение игры — Победитель $winnerEmail в матче #$combatId")
+        return NetworkHelper.safeApiCall {
+            apiService.updateCombat(
+                idFilter = "eq.$combatId",
+                body = UpdateCombatDto(status = "finished", winner_email = winnerEmail)
+            )
+            Log.d("AppRepository", "[AppRepository]: Завершение игры — Результат матча #$combatId сохранен")
+        }
+    }
+
+    override suspend fun getPlayerStats(userEmail: String): Result<PlayerStatsEntity> {
+        Log.i("AppRepository", "[AppRepository]: Статистика — Расчёт показателей для $userEmail")
+        return NetworkHelper.safeApiCall {
+            val allGames = apiService.getCombats().map { DataMappers.mapCombatDtoToEntity(it) }
+            val wonImage = allGames.count { it.winnerEmail == userEmail && it.category.equals("Image", ignoreCase = true) }
+            val wonCircle = allGames.count { it.winnerEmail == userEmail && it.category.equals("Circle", ignoreCase = true) }
+            val scheduled = allGames.count { it.creatorEmail == userEmail }
+            val earnings = (wonImage + wonCircle) * 50
+            PlayerStatsEntity(
+                weeklyEarnings = earnings,
+                wonCircleGames = wonCircle,
+                wonImageGames = wonImage,
+                scheduledThisWeek = scheduled
+            )
         }
     }
 
@@ -68,4 +119,10 @@ class AppRepositoryImpl(
         Log.i("AppRepository", "[AppRepository]: Выход — Очистка пользовательской сессии")
         prefs.edit().remove("saved_user_email").apply()
     }
+
+    override fun saveAvatarUri(uri: String) {
+        prefs.edit().putString("saved_avatar_uri", uri).apply()
+    }
+
+    override fun getAvatarUri(): String? = prefs.getString("saved_avatar_uri", null)
 }
