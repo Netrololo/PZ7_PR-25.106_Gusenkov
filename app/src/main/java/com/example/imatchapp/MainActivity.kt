@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Log.i("MainActivity", "[MainActivity]: Жизненный цикл — onCreate")
 
+        com.example.imatchapp.common.AnalyticsHelper.init(applicationContext)
+
         val supabaseKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNpamNqYXd6ZWZ4bGhuemt5ZXJ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4Nzk2MDksImV4cCI6MjExMjQ1NTYwOX0.DeF6odHoGBJkRQUE1JzM019shX_LC1ydIUoyN-s2gWI"
         val okHttpClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
