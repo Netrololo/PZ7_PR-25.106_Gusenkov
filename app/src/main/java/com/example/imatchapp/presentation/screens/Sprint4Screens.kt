@@ -419,9 +419,21 @@ fun GameImageScreen(
     onGameWon: (CombatEntity) -> Unit,
     onGameAborted: (CombatEntity) -> Unit
 ) {
+    LaunchedEffect(combat.id) {
+        com.example.imatchapp.common.AnalyticsHelper.reportGameEvent(
+            "game_image_started",
+            mapOf("combat_id" to combat.id, "title" to combat.title, "seed" to combat.imageSeed)
+        )
+    }
+
     androidx.activity.compose.BackHandler {
+        com.example.imatchapp.common.AnalyticsHelper.reportGameEvent(
+            "game_image_aborted",
+            mapOf("combat_id" to combat.id, "user" to currentUserEmail)
+        )
         onGameAborted(combat)
     }
+
     // Генерируем одинаковую картинку и перемешивание для обоих игроков на основе imageSeed матча
     val paletteColors = remember(combat.imageSeed) {
         val rnd = Random(combat.imageSeed)
@@ -441,6 +453,10 @@ fun GameImageScreen(
 
     LaunchedEffect(isSolved) {
         if (isSolved) {
+            com.example.imatchapp.common.AnalyticsHelper.reportGameEvent(
+                "game_image_won",
+                mapOf("combat_id" to combat.id, "winner" to currentUserEmail)
+            )
             onGameWon(combat)
         }
     }
@@ -451,9 +467,16 @@ fun GameImageScreen(
             TopAppBar(
                 title = { Text("Game Image: ${combat.title}", color = BrandPink, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = { onGameAborted(combat) }) {
+                    IconButton(onClick = {
+                        com.example.imatchapp.common.AnalyticsHelper.reportGameEvent(
+                            "game_image_aborted",
+                            mapOf("combat_id" to combat.id, "user" to currentUserEmail)
+                        )
+                        onGameAborted(combat)
+                    }) {
                         Icon(Icons.Default.Close, contentDescription = "Сдаться и выйти", tint = BrandPink)
                     }
+
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
             )
@@ -496,11 +519,16 @@ fun GameImageScreen(
                                 if (selectedIndex == null) {
                                     selectedIndex = index
                                 } else {
+                                    val fromIdx = selectedIndex!!
                                     val mutable = tiles.toMutableList()
-                                    val temp = mutable[selectedIndex!!]
-                                    mutable[selectedIndex!!] = mutable[index]
+                                    val temp = mutable[fromIdx]
+                                    mutable[fromIdx] = mutable[index]
                                     mutable[index] = temp
                                     tiles = mutable
+                                    com.example.imatchapp.common.AnalyticsHelper.reportGameEvent(
+                                        "game_image_tile_swapped",
+                                        mapOf("combat_id" to combat.id, "from_index" to fromIdx, "to_index" to index)
+                                    )
                                     selectedIndex = null
                                 }
                             },
