@@ -264,7 +264,12 @@ class MainActivity : ComponentActivity() {
                                                 if (target.opponentEmail.isNullOrEmpty() && target.creatorEmail != currentEmail) {
                                                     repository.joinCombat(target.id, currentEmail)
                                                 }
-                                                navController.navigate("game_image")
+                                                val route = if (target.category.equals("Circle", ignoreCase = true)) {
+                                                    "game_circle"
+                                                } else {
+                                                    "game_image"
+                                                }
+                                                navController.navigate(route)
                                             }
                                         },
                                         onBack = { navController.popBackStack() }
@@ -314,7 +319,32 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                    }
+
+                            composable("game_circle") {
+                                val currentEmail = repository.getSavedEmail() ?: "gamer@imatch.ru"
+                                val combat = selectedCombat
+                                if (combat != null) {
+                                    GameCircleScreen(
+                                        combat = combat,
+                                        onGameWon = { finishedCombat ->
+                                            scope.launch {
+                                                repository.finishCombat(finishedCombat.id, currentEmail)
+                                                navController.navigate("success") { popUpTo("landing") }
+                                            }
+                                        },
+                                        onGameAborted = { abortedCombat ->
+                                            scope.launch {
+                                                val opponentWinner = abortedCombat.opponentEmail ?: "opponent"
+                                                repository.finishCombat(abortedCombat.id, opponentWinner)
+                                                errorMessage = "Вы закрыли игру — засчитано поражение!"
+                                                navController.navigate("landing") { popUpTo("landing") { inclusive = true } }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                        }
 
                     val activeError = authViewModel.errorMessage ?: errorMessage
                     if (activeError != null) {

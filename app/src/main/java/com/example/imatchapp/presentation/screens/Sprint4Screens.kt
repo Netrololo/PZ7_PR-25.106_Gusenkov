@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -289,7 +290,7 @@ fun PlayerInfoScreen(
     }
 }
 /**
- * Краткое описание: Экран статистики игрока (Statistics) с показателями за неделю и категориями игр.
+ * Краткое описание: Экран статистики игрока (Statistics) с графиками побед Circle/Image и баллов.
  * Дата создания: 12-12-2026
  * Автор создания: Гусенков
  */
@@ -299,6 +300,12 @@ fun StatisticsScreen(
     stats: PlayerStatsEntity,
     onBack: () -> Unit
 ) {
+    val circleColor = Color(0xFF2979FF)
+    val imageColor = Color(0xFFE53935)
+    val totalGames = (stats.wonCircleGames + stats.wonImageGames).coerceAtLeast(1)
+    val circleSweep = 360f * (stats.wonCircleGames.toFloat() / totalGames)
+    val imageSweep = 360f * (stats.wonImageGames.toFloat() / totalGames)
+
     Scaffold(
         containerColor = Color.White,
         topBar = {
@@ -333,43 +340,72 @@ fun StatisticsScreen(
                 }
             }
 
+            // График побед по категориям Circle (синий) и Image (красный)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = BrandPinkLight),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("Played Games (График побед)", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = BrandPink)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        androidx.compose.foundation.Canvas(modifier = Modifier.size(120.dp)) {
+                            if (stats.wonCircleGames == 0 && stats.wonImageGames == 0) {
+                                drawArc(color = Color.LightGray, startAngle = 0f, sweepAngle = 360f, useCenter = true)
+                            } else {
+                                drawArc(color = circleColor, startAngle = -90f, sweepAngle = circleSweep, useCenter = true)
+                                drawArc(color = imageColor, startAngle = -90f + circleSweep, sweepAngle = imageSweep, useCenter = true)
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(16.dp).clip(CircleShape).background(circleColor))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Circle: ${stats.wonCircleGames}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1E24))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(16.dp).clip(CircleShape).background(imageColor))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Image: ${stats.wonImageGames}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1E24))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Столбчатый график активности за неделю
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = BrandPinkLight),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Played Games (Выигранные)", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = BrandPink)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(16.dp).clip(CircleShape).background(Color(0xFF2979FF)))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Circle Category: ${stats.wonCircleGames}", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1E1E24))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Scheduled Games (за неделю)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1E24))
+                        Text("${stats.scheduledThisWeek}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = BrandPink)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(modifier = Modifier.size(16.dp).clip(CircleShape).background(Color(0xFFE53935)))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Image Category: ${stats.wonImageGames}", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1E1E24))
-                    }
-                }
-            }
-
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BrandPinkLight),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(20.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Scheduled Games (за неделю)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1E24))
-                    Text("${stats.scheduledThisWeek}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = BrandPink)
+                    LinearProgressIndicator(
+                        progress = { (stats.scheduledThisWeek / 10f).coerceIn(0.1f, 1f) },
+                        color = BrandPink,
+                        trackColor = Color.White,
+                        modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape)
+                    )
                 }
             }
         }
     }
 }
+
 /**
  * Краткое описание: Экран игры категории Image (сборка пазла с одинаковой раскладкой по imageSeed).
  * Дата создания: 12-12-2026
@@ -383,6 +419,9 @@ fun GameImageScreen(
     onGameWon: (CombatEntity) -> Unit,
     onGameAborted: (CombatEntity) -> Unit
 ) {
+    androidx.activity.compose.BackHandler {
+        onGameAborted(combat)
+    }
     // Генерируем одинаковую картинку и перемешивание для обоих игроков на основе imageSeed матча
     val paletteColors = remember(combat.imageSeed) {
         val rnd = Random(combat.imageSeed)
